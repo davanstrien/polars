@@ -313,8 +313,8 @@ impl CloudType {
 
     /// Whether Polars writes to paths of this type.
     ///
-    /// Hugging Face paths are read-only. An external scheme needs a registered object
-    /// store builder.
+    /// Hugging Face paths are writable when the `hf` feature is enabled. An external scheme
+    /// needs a registered object store builder.
     pub fn is_writable(&self) -> bool {
         match self {
             Self::Aws => cfg!(feature = "aws"),
@@ -322,7 +322,7 @@ impl CloudType {
             Self::Gcp => cfg!(feature = "gcp"),
             Self::Http => cfg!(feature = "http"),
             Self::File => true,
-            Self::Hf => false,
+            Self::Hf => cfg!(feature = "hf"),
             #[cfg(feature = "cloud")]
             Self::Ext(scheme) => super::has_object_store_builder(scheme),
             #[cfg(not(feature = "cloud"))]
@@ -906,7 +906,7 @@ impl CloudOptions {
                     use crate::path_utils::resolve_homedir;
 
                     let mut this = Self::default();
-                    let mut token = None;
+                    let mut explicit_token: Option<String> = None;
                     let verbose = config::verbose();
 
                     for (i, (k, v)) in config.into_iter().enumerate() {
@@ -916,39 +916,69 @@ impl CloudOptions {
                             if verbose {
                                 eprintln!("HF token sourced from storage_options");
                             }
-                            token = Some(v);
+                            explicit_token = Some(v);
                         } else {
                             polars_bail!(ComputeError: "unknown configuration key for HF: {}", k)
                         }
                     }
 
-                    token = token
-                        .or_else(|| {
-                            let v = std::env::var("HF_TOKEN").ok();
-                            if v.is_some() && verbose {
-                                eprintln!("HF token sourced from HF_TOKEN env var");
-                            }
-                            v
-                        })
-                        .or_else(|| {
-                            let hf_home = std::env::var("HF_HOME");
-                            let hf_home = hf_home.as_deref();
-                            let hf_home = hf_home.unwrap_or("~/.cache/huggingface");
-                            let hf_home = resolve_homedir(hf_home);
-                            let cached_token_path = hf_home.join("token");
-
-                            let v = std::string::String::from_utf8(
-                                std::fs::read(&cached_token_path).ok()?,
-                            )
+                    let token = if let Some(explicit) = explicit_token {
+                        let trimmed = explicit.trim();
+                        if trimmed.is_empty() {
+                            None
+                        } else {
+                            Some(trimmed.to_string())
+                        }
+                    } else {
+                        let disable_implicit = std::env::var("HF_HUB_DISABLE_IMPLICIT_TOKEN")
                             .ok()
-                            .filter(|x| !x.is_empty());
+                            .is_some_and(|v| {
+                                matches!(
+                                    v.trim().to_ascii_lowercase().as_str(),
+                                    "1" | "true" | "yes" | "on"
+                                )
+                            });
 
-                            if v.is_some() && verbose {
-                                eprintln!("HF token sourced from {:?}", cached_token_path);
-                            }
+                        if disable_implicit {
+                            None
+                        } else {
+                            std::env::var("HF_TOKEN")
+                                .ok()
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .inspect(|_| {
+                                    if verbose {
+                                        eprintln!("HF token sourced from HF_TOKEN env var");
+                                    }
+                                })
+                                .or_else(|| {
+                                    let cached_token_path =
+                                        if let Ok(p) = std::env::var("HF_TOKEN_PATH")
+                                            && !p.trim().is_empty()
+                                        {
+                                            resolve_homedir(p.trim()).into_owned()
+                                        } else {
+                                            let hf_home = std::env::var("HF_HOME");
+                                            let hf_home = hf_home.as_deref();
+                                            let hf_home = hf_home.unwrap_or("~/.cache/huggingface");
+                                            resolve_homedir(hf_home).join("token")
+                                        };
 
-                            v
-                        });
+                                    let v = std::string::String::from_utf8(
+                                        std::fs::read(&cached_token_path).ok()?,
+                                    )
+                                    .ok()
+                                    .map(|s| s.trim().to_string())
+                                    .filter(|x| !x.is_empty());
+
+                                    if v.is_some() && verbose {
+                                        eprintln!("HF token sourced from {:?}", cached_token_path);
+                                    }
+
+                                    v
+                                })
+                        }
+                    };
 
                     if let Some(v) = token {
                         this.config = Some(CloudConfig::Http {

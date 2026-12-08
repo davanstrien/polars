@@ -59,6 +59,8 @@ strum_macros = { workspace = true }
 tokio = { workspace = true }
 zmij = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }
+opendal = { workspace = true, features = ["services-hf"], optional = true }
+object_store_opendal = { workspace = true, optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 fs4 = { version = "1.1", features = ["sync"], optional = true }
@@ -161,6 +163,7 @@ aws = ["object_store/aws", "cloud", "reqwest"]
 azure = ["object_store/azure", "cloud"]
 gcp = ["object_store/gcp", "cloud"]
 http = ["object_store/http", "cloud"]
+hf = ["http", "dep:opendal", "dep:object_store_opendal"]
 temporal = ["dtype-datetime", "dtype-date", "dtype-time"]
 simd = []
 nightly = []

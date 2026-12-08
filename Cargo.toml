@@ -112,6 +112,8 @@ num-derive = "0.4.2"
 num-traits = "0.2"
 numpy = "0.30"
 object_store = { version = "0.14.2", default-features = false, features = ["fs"] }
+object_store_opendal = { git = "https://github.com/apache/opendal.git", rev = "a1460d6fe4b5503e8161a54af53ffdadf8d43cf8", default-features = false }
+opendal = { git = "https://github.com/apache/opendal.git", rev = "a1460d6fe4b5503e8161a54af53ffdadf8d43cf8", default-features = false, features = ["auto-register-services", "auto-simulate", "http-transport-reqwest", "executors-tokio", "layers-retry"] }
 parking_lot = "0.12"
 parquet-key-management = { version = "0.8", default-features = false, features = ["aws-lc-rs"] }
 percent-encoding = "2.3"

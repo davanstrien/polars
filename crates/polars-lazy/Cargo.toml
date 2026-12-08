@@ -66,6 +66,7 @@ cloud = [
   "polars-mem-engine/cloud",
   "polars-stream?/cloud",
 ]
+hf = ["cloud", "polars-io/hf", "polars-stream?/hf"]
 ipc = ["polars-io/ipc", "polars-plan/ipc", "polars-mem-engine/ipc", "polars-stream?/ipc"]
 json = [
   "polars-io/json",

@@ -168,8 +168,15 @@ fn path_and_creds_to_key(path: &PlPath, options: Option<&CloudOptions>) -> Polar
         )
         .transpose()?;
 
+    let url_base = if path.scheme() == Some(CloudScheme::Hf) {
+        let parts = crate::path_utils::hugging_face::HFPathParts::try_from_uri(path.as_str())?;
+        format_pl_smallstr!("{}", parts.root_uri())
+    } else {
+        format_pl_smallstr!("{}", &path.as_str()[..path.authority_end_position()])
+    };
+
     let cache_key = CacheKey {
-        url_base: format_pl_smallstr!("{}", &path.as_str()[..path.authority_end_position()]),
+        url_base,
         cloud_options,
     };
 
@@ -248,6 +255,11 @@ impl PolarsObjectStoreBuilder {
         match self.cloud_type {
             // The origin, or the full URL for a store tied to one URL.
             CloudType::Http => self.path.clone(),
+            CloudType::Hf => crate::path_utils::hugging_face::HFPathParts::try_from_uri(
+                self.path.as_str(),
+            )
+            .map(|p| PlRefPath::new(p.root_uri()))
+            .unwrap_or_else(|_| self.path.sliced(0..self.path.authority_end_position())),
             _ => self.path.sliced(0..self.path.authority_end_position()),
         }
     }
@@ -367,7 +379,14 @@ impl PolarsObjectStoreBuilder {
                 #[cfg(not(feature = "http"))]
                 return err_missing_feature("http", &cloud_location.scheme);
             },
-            CloudType::Hf => panic!("impl error: unresolved hf:// path"),
+            CloudType::Hf => {
+                #[cfg(feature = "hf")]
+                {
+                    super::hf::build_hf(self.path.clone(), self.options.as_ref())
+                }
+                #[cfg(not(feature = "hf"))]
+                return err_missing_feature("hf", &self.cloud_type);
+            },
             CloudType::Ext(scheme) => {
                 let prefix = &self.path.as_str()[..self.path.authority_end_position()];
 
@@ -411,10 +430,10 @@ impl PolarsObjectStoreBuilder {
         }
 
         let opt_cache_key = match self.cloud_type {
-            CloudType::Aws | CloudType::Gcp | CloudType::Azure => {
+            CloudType::Aws | CloudType::Gcp | CloudType::Azure | CloudType::Hf => {
                 Some(path_and_creds_to_key(&self.path, self.options.as_ref())?)
             },
-            CloudType::File | CloudType::Http | CloudType::Hf => None,
+            CloudType::File | CloudType::Http => None,
             CloudType::Ext(scheme) => {
                 let registry = EXT_OBJECT_STORE_BUILDER_REGISTRY.read().unwrap();
                 let builder = registry.get(scheme).ok_or_else(|| {
@@ -518,9 +537,9 @@ impl PolarsObjectStoreBuilder {
         matches!(&self.cloud_type, CloudType::Azure)
     }
 
-    /// Http has no credentials to refresh; a rebuild would drop the connection pool.
+    /// Http and Hf have no refreshable credential provider; a rebuild would drop the connection pool / Xet session.
     pub(crate) fn rebuild_on_error(&self) -> bool {
-        !matches!(&self.cloud_type, CloudType::Http)
+        !matches!(&self.cloud_type, CloudType::Http | CloudType::Hf)
     }
 }
 
@@ -539,7 +558,24 @@ pub async fn build_object_store(
     let cloud_type = path
         .scheme()
         .map_or(CloudType::File, CloudType::from_cloud_scheme);
-    let cloud_location = CloudLocation::new(path.clone(), glob)?;
+    let cloud_location = if cloud_type == CloudType::Hf {
+        let parts = crate::path_utils::hugging_face::HFPathParts::try_from_uri(path.as_str())?;
+        let bucket = parts.location_bucket().into();
+        let (prefix, expansion) = if glob {
+            let (p, exp) = super::extract_prefix_expansion(&parts.path)?;
+            (p.into_owned(), exp.map(Into::into))
+        } else {
+            (parts.path, None)
+        };
+        CloudLocation {
+            scheme: "hf",
+            bucket,
+            prefix,
+            expansion,
+        }
+    } else {
+        CloudLocation::new(path.clone(), glob)?
+    };
 
     let disable_http_rate_limit = polars_config::config().disable_http_rate_limit();
     let rate_limiter = match cloud_type {

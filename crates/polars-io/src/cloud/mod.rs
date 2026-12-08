@@ -23,6 +23,8 @@ pub mod concurrency;
 pub mod concurrency_config;
 #[cfg(feature = "cloud")]
 pub mod credential_provider;
+#[cfg(feature = "hf")]
+pub mod hf;
 
 #[cfg(feature = "cloud")]
 pub mod dns;

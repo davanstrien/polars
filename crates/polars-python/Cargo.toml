@@ -227,6 +227,7 @@ cloud = [
   "polars-io-ext-ffi/iceberg",
   "dep:tokio",
 ]
+hf = ["cloud", "polars/hf"]
 peaks = ["polars/peaks"]
 hist = ["polars/hist"]
 find_many = ["polars/find_many"]

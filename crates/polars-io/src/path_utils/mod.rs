@@ -11,7 +11,7 @@ use polars_utils::pl_path::{CloudScheme, PlRefPath};
 use polars_utils::pl_str::PlSmallStr;
 
 #[cfg(feature = "cloud")]
-mod hugging_face;
+pub(crate) mod hugging_face;
 
 use crate::cloud::CloudOptions;
 
@@ -445,7 +445,7 @@ pub async fn expand_paths_hive(
         #[cfg(feature = "cloud")]
         {
             if first_path.scheme() == Some(CloudScheme::Hf) {
-                let (expand_start_idx, paths) = hugging_face::expand_paths_hf(
+                let (expand_start_idx, paths, bytes_per_source) = hugging_face::expand_paths_hf(
                     paths,
                     check_directory_level,
                     cloud_options,
@@ -453,8 +453,7 @@ pub async fn expand_paths_hive(
                 )
                 .await?;
 
-                // HF listing doesn't surface per-file sizes here; degrade to None.
-                return Ok((paths.into(), expand_start_idx, None));
+                return Ok((paths.into(), expand_start_idx, bytes_per_source));
             }
 
             for (path_idx, path) in paths.iter().enumerate() {
